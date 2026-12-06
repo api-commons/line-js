@@ -53,7 +53,7 @@ export async function check(path) {
   }
 }
 
-const DOES = {
+export const DOES = {
   telemetry: "Sends a trace, a log record and a duration metric for every request to the OpenTelemetry collector, continuing the caller's trace.",
   cors: "Answers browsers' cross-origin preflights and allows only the origins listed.",
   auth: "Lets through only requests with a valid API key or JWT, and records who the consumer is.",

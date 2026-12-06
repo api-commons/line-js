@@ -3,12 +3,15 @@
 // line init --from <source>     write a commented configuration
 // line check <config> [--json]  would it start? if not, why, and how to fix it
 // line explain <config> [--json]
+// line mcp                      the same, as an MCP server over stdio
 import { load, createLine, SPEC_VERSION } from "../src/index.mjs";
 import { startBoundary } from "../src/boundary.mjs";
 import { init, check, explain, explainText } from "../src/cli.mjs";
+import { serveMCP } from "../src/mcp.mjs";
 
 let args = process.argv.slice(2);
 if (args.includes("--version")) { console.log(`line-js, Line specification ${SPEC_VERSION}`); process.exit(0); }
+if (args[0] === "mcp") { await serveMCP(); process.exit(0); }
 let cmd = "run";
 if (["run", "init", "check", "explain"].includes(args[0])) [cmd, ...args] = args;
 const flags = {}, pos = [];
