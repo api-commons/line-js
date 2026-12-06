@@ -11,5 +11,5 @@
   "repository": "github:api-commons/line-js",
   "keywords": ["gateway", "proxy", "composable-edge", "api-commons"],
   "dependencies": { "yaml": "^2.6.0" },
-  "scripts": { "conformance": "node ../line-spec/conformance/run.mjs --cmd \"node bin/line.mjs {config}\"" }
+  "scripts": { "test": "node --test test/*.test.mjs", "conformance": "node ../line-spec/conformance/run.mjs --cmd \"node bin/line.mjs {config}\"" }
 }

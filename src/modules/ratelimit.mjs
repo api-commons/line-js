@@ -4,7 +4,19 @@ import { strict, duration, clientIP } from "../modules.mjs";
 import { problem } from "../proxy.mjs";
 import { windowStart } from "../shared.mjs";
 
+// sweep drops windows that are over, at most once a window, so a line that
+// sees many clients or consumers does not keep every one it ever saw.
+// It returns how many windows are still open.
+export function sweep(c, now) {
+  if (now - (c.swept ?? -Infinity) >= c.window) {
+    for (const [k, w] of c.windows) if (now - w.start >= c.window) c.windows.delete(k);
+    c.swept = now;
+  }
+  return c.windows.size;
+}
+
 export default function rateLimit(block, setup = {}) {
+  const clock = setup.now ?? Date.now;
   const counters = [];
   if (block !== undefined) {
     strict(block, ["limit", "window", "key"], "modules.rateLimit");
@@ -20,14 +32,18 @@ export default function rateLimit(block, setup = {}) {
   }
   const policy = counters.map((c) => `"${c.name}";q=${c.limit};w=${Math.floor(c.window / 1000)}`).join(", ");
   const plans = new Map(); // plan limits, by plan and settings
-  return (req, res, next) => {
-    const now = Date.now();
+  const mw = (req, res, next) => {
+    const now = clock();
     let over = null;
     let retry = 0;
     let all = counters;
     let pol = policy;
     const p = req.line?.planLimits;
     if (p?.rate) {
+      for (const [id, old] of plans) {
+        // settings replaced by a refresh, once their windows are over
+        if (id !== p.id && sweep(old, now) === 0) plans.delete(id);
+      }
       let pc = plans.get(p.id);
       if (!pc) plans.set(p.id, (pc = { ...p.rate, windows: new Map() }));
       all = [...counters, pc];
@@ -44,6 +60,7 @@ export default function rateLimit(block, setup = {}) {
         const start = windowStart(now, c.window);
         win = { start: start * 1000, count: Math.round(c.shared.add(`rateLimit/${c.name}/${key}`, c.window, start, 1)) };
       } else {
+        sweep(c, now);
         win = c.windows.get(key);
         if (!win || now - win.start >= c.window) c.windows.set(key, (win = { start: now, count: 0 }));
         win.count++;
@@ -60,4 +77,6 @@ export default function rateLimit(block, setup = {}) {
     }
     next();
   };
+  mw.counters = counters;
+  return mw;
 }

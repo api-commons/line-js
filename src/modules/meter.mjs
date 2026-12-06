@@ -89,7 +89,8 @@ export default async function meter(block, setup) {
   const budgets = baseBudgets;
   if (c.budget !== undefined) budgets.push(parseBudget("default", c.budget, "modules.meter.budget"));
   budgets.push(...(setup.boundary?.budgets ?? []));
-  const spent = new Map(); // budget name + key -> {start, cost}
+  const spent = new Map(); // budget name + key -> {start, window, cost}
+  let swept = -Infinity;
   if (c.direction !== undefined && c.direction !== "produced" && c.direction !== "consumed") throw new Error(`modules.meter: direction: ${JSON.stringify(c.direction)} must be produced or consumed`);
   const direction = c.direction ?? (setup.config.mode === "forward" ? "consumed" : "produced");
   const name = setup.config.name || "line";
@@ -220,6 +221,11 @@ export default async function meter(block, setup) {
       if (!usage.has(key)) usage.set(key, { operation: op, consumer, ...(model ? { model } : {}), ...(plan ? { plan } : {}), ...blank() });
       add(usage.get(key), n);
       const now = Date.now();
+      if (now - swept >= 60_000) {
+        // spend in windows that are over
+        for (const [k, sp] of spent) if (now - sp.start >= sp.window) spent.delete(k);
+        swept = now;
+      }
       for (const b of budgets) {
         if (b.shared) {
           if (n.cost > 0) b.shared.add(sharedID(b), b.window, windowStart(now, b.window), n.cost);
@@ -227,7 +233,7 @@ export default async function meter(block, setup) {
         }
         const k = budgetKey(b);
         let sp = spent.get(k);
-        if (!sp || now - sp.start >= b.window) spent.set(k, (sp = { start: now, cost: 0 }));
+        if (!sp || now - sp.start >= b.window) spent.set(k, (sp = { start: now, window: b.window, cost: 0 }));
         sp.cost += n.cost;
       }
     });
