@@ -1,7 +1,7 @@
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
-import { modules, ORDER } from "./modules.mjs";
+import { modules, ORDER, clientIP, isLoopback } from "./modules.mjs";
 
 const HOP = new Set(["connection", "keep-alive", "proxy-connection", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade"]);
 
@@ -65,7 +65,9 @@ export async function build(config, mods = config.modules, boundary = null) {
   const options = {};
   const stops = [];
   // onStop: a module registers cleanup that runs when a boundary refresh replaces this build.
-  const setup = { config, options, boundary, onStop: (f) => stops.push(f) };
+  // endpoints: paths the line answers itself, for GET from loopback clients only (e.g. meter's usage).
+  const endpoints = new Map();
+  const setup = { config, options, boundary, endpoints, onStop: (f) => stops.push(f) };
   for (const name of ORDER) {
     const floorLimits = name === "rateLimit" && boundary?.limits?.length;
     if (mods?.[name] === undefined && !floorLimits) continue;
@@ -74,7 +76,7 @@ export async function build(config, mods = config.modules, boundary = null) {
     try { mw = await factory(mods?.[name], setup); } catch (e) { stops.forEach((f) => f()); throw e; }
     if (mw) chain.push(mw);
   }
-  return { chain, options, stop: () => stops.forEach((f) => f()) };
+  return { chain, options, endpoints, stop: () => stops.forEach((f) => f()) };
 }
 
 /** The line for a validated configuration: core proxy plus declared modules. */
@@ -96,6 +98,10 @@ export async function createLine(config, built) {
   };
   const handle = (req, res, built = current, i = 0) => {
     const { chain } = built;
+    if (i === 0 && built.endpoints?.size && req.method === "GET" && req.url.startsWith("/") && isLoopback(clientIP(req))) {
+      const e = built.endpoints.get(new URL(req.url, "http://line.invalid").pathname);
+      if (e) return e(req, res);
+    }
     if (i === chain.length) return send0(req, res, built);
     Promise.resolve(chain[i](req, res, () => handle(req, res, built, i + 1))).catch((err) => problem(res, 500, "Internal Server Error", err.message));
   };

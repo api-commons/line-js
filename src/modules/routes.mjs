@@ -34,7 +34,8 @@ export default async function routes(block, setup) {
   }
   const ops = Object.entries(doc?.paths ?? {}).map(([path, item]) => ({
     segments: split(path),
-    methods: new Set(Object.keys(item ?? {}).map((m) => m.toLowerCase()).filter((m) => METHODS.has(m))),
+    // lowercase method -> operationId ("" when none)
+    methods: new Map(Object.entries(item ?? {}).filter(([m]) => METHODS.has(m.toLowerCase())).map(([m, o]) => [m.toLowerCase(), typeof o?.operationId === "string" ? o.operationId : ""])),
   }));
   if (!ops.length) throw new Error("modules.routes.openapi: no paths");
   const matches = (t, p) => t.length === p.length && t.every((s, i) => (/^\{.+\}$/.test(s) ? p[i] !== "" : s === p[i]));
@@ -42,7 +43,12 @@ export default async function routes(block, setup) {
     const path = new URL(req.url, "http://line.invalid").pathname;
     const segs = split(path);
     const hits = ops.filter((o) => matches(o.segments, segs));
-    if (hits.some((o) => o.methods.has(req.method.toLowerCase()))) return next();
+    const hit = hits.find((o) => o.methods.has(req.method.toLowerCase()));
+    if (hit) {
+      const id = hit.methods.get(req.method.toLowerCase());
+      if (id) req.line = { ...req.line, operation: id };
+      return next();
+    }
     if (hits.length) return problem(res, 405, "Method Not Allowed", `${req.method} is not an operation on ${path}`);
     problem(res, 404, "Not Found", `${path} is not in this API`);
   };

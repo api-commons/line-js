@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 /** The order modules apply in, outermost first (MODULES.md). */
-export const ORDER = ["telemetry", "cors", "auth", "rateLimit", "routes", "timeouts"];
+export const ORDER = ["telemetry", "cors", "auth", "rateLimit", "routes", "meter", "timeouts"];
 
 /**
  * Modules this install provides, by their name in line.schema.json, mapped to
@@ -16,6 +16,7 @@ export const modules = new Map([
   ["rateLimit", "./modules/ratelimit.mjs"],
   ["routes", "./modules/routes.mjs"],
   ["telemetry", "./modules/telemetry.mjs"],
+  ["meter", "./modules/meter.mjs"],
 ]);
 
 /** Add a module from another package: register("cache", "file:///…/cache.mjs"). */
@@ -54,4 +55,9 @@ export async function readSource(uri) {
 /** The address a request came from. */
 export function clientIP(req) {
   return (req.socket.remoteAddress ?? "").replace(/^::ffff:/, "");
+}
+
+/** Loopback clients only: where a line answers its own endpoints. */
+export function isLoopback(ip) {
+  return ip === "::1" || ip.startsWith("127.");
 }
