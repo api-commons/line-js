@@ -21,6 +21,7 @@ export default function telemetry(block, setup) {
   const resource = { attributes: [str("service.name", setup.config.name ?? "line")] };
   const bases = [base, ...(setup.boundary?.extraOTLP ?? []).map((u) => u.replace(/\/$/, ""))];
   if (setup.boundary) resource.attributes.push(str("line.boundary.id", setup.boundary.id), str("line.boundary.version", setup.boundary.version));
+  setup.metrics ??= []; // other modules (meter) add metric objects here
   let pending = [];
 
   // Dropped on failure: telemetry never holds up the line.
@@ -62,7 +63,7 @@ export default function telemetry(block, setup) {
       startTimeUnixNano: nanos(start), timeUnixNano: nanos(end), count: String(g.count), sum: Math.round(g.sum * 1e6) / 1e6,
       bucketCounts: g.buckets.map(String), explicitBounds: BOUNDS, attributes: [str("http.request.method", g.method), int("http.response.status_code", g.status)],
     }));
-    return { resourceMetrics: [{ resource, scopeMetrics: [{ scope, metrics: [{ name: "http.server.request.duration", unit: "s", histogram: { aggregationTemporality: 1, dataPoints } }] }] }] };
+    return { resourceMetrics: [{ resource, scopeMetrics: [{ scope, metrics: [{ name: "http.server.request.duration", unit: "s", histogram: { aggregationTemporality: 1, dataPoints } }, ...(setup.metrics ?? []).flatMap((f) => f())] }] }] };
   };
 
   return (req, res, next) => {

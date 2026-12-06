@@ -3,9 +3,10 @@ import { createPublicKey, verify as verifySig } from "node:crypto";
 import { parse } from "yaml";
 import { ORDER, readSource, duration } from "./modules.mjs";
 import { build } from "./proxy.mjs";
+import { parseBudget } from "./modules/meter.mjs";
 
 const DOC_KEYS = ["boundary", "id", "version", "owner", "refresh", "parents", "floor"];
-const FLOOR_KEYS = ["require", "timeouts", "rateLimit", "cors", "telemetry"];
+const FLOOR_KEYS = ["require", "timeouts", "rateLimit", "cors", "telemetry", "budget"];
 
 async function verify(ref, raw) {
   const jwk = JSON.parse(await readSource(ref.key));
@@ -52,7 +53,7 @@ const intersect = (a, b) => (a.includes("*") ? b : b.includes("*") ? a : a.filte
 /** A line's modules combined with every floor in the chain. */
 export function effective(config, chain) {
   const mods = { ...(config.modules ?? {}) };
-  const floor = { id: chain[0].id, version: chain[0].version, limits: [], extraOTLP: [] };
+  const floor = { id: chain[0].id, version: chain[0].version, limits: [], extraOTLP: [], budgets: [] };
   chain.forEach((d, i) => {
     const f = d.floor;
     for (const r of f.require ?? []) if (config.modules?.[r] === undefined) throw new Error(`boundary ${d.id} requires modules.${r}, which this line does not declare`);
@@ -71,6 +72,11 @@ export function effective(config, chain) {
       const w = duration(l.window, `boundary ${d.id}: rateLimit.window`);
       if (!w || !Number.isInteger(l.limit) || l.limit < 1) throw new Error(`boundary ${d.id}: rateLimit: limit and window are required`);
       floor.limits.push({ name: i ? `boundary-${i + 1}` : "boundary", limit: l.limit, window: w, key: l.key ?? "ip" });
+    }
+    if (f.budget) {
+      const b = parseBudget(i ? `boundary-${i + 1}` : "boundary", f.budget, `boundary ${d.id}: budget`);
+      if (config.modules?.meter === undefined) throw new Error(`boundary ${d.id} sets a budget, which needs modules.meter to count spend; declare meter`);
+      floor.budgets.push(b);
     }
     if (f.cors) {
       if (mods.cors) {
