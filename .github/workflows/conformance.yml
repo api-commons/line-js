@@ -17,6 +17,9 @@ jobs:
       - name: build
         working-directory: impl
         run: npm ci
+      - name: unit tests
+        working-directory: impl
+        run: npm test
       - name: conformance suite (core, modules, boundaries)
         working-directory: line-spec
         run: node conformance/run.mjs --cmd "node ../impl/bin/line.mjs {config}" --suite all
