@@ -7,12 +7,13 @@ if (args.includes("--version")) { console.log(`line-js, Line specification ${SPE
 const path = args.includes("--config") ? args[args.indexOf("--config") + 1] : args[0];
 if (!path) { console.error("usage: line <config.yaml>"); process.exit(2); }
 
-let config;
+let config, server;
 try {
   config = load(path);
+  server = await createLine(config);
 } catch (err) {
   console.error(`line: refusing to start: ${err.message}`);
   process.exit(1);
 }
 const [host, port] = config.listen.split(/:(?=\d+$)/);
-createLine(config).listen(Number(port), host || undefined, () => console.error(`line: ${config.mode} mode on ${config.listen}`));
+server.listen(Number(port), host || undefined, () => console.error(`line: ${config.mode} mode on ${config.listen}`));

@@ -17,14 +17,14 @@ Node 18+ standard library (`http`, `https`, `net`); the only dependency is `yaml
 
 ## Status
 
-Passes the Line 0.1 **core** conformance suite (10 of 10). No modules yet: a configuration that declares one, or a `boundary`, is refused at startup, as the specification requires. A line never ignores a setting.
+Passes the full Line 0.1 conformance suite: 10 core cases and 44 module cases (54 of 54). Modules: `timeouts`, `cors`, `auth` (API key, JWT with RS256/ES256 from the issuer's published keys), `rateLimit` (IETF RateLimit headers), `routes` (prefix rules, OpenAPI operation matching), `telemetry` (OpenTelemetry traces, logs and metrics over OTLP/HTTP JSON, W3C Trace Context). `routes.overlay` and `boundary` are not provided yet, so declaring them is a refusal to start, as the specification requires.
 
 ```sh
 npm install
 npm run conformance   # expects line-spec checked out next to this repo
 ```
 
-Modules will ship as separate packages (`@api-commons/line-<module>`) that register themselves when imported, so an install contains only the modules it uses.
+Each module is its own file under `src/modules/`, imported only when a configuration declares it. Modules from other packages can be added with `register(name, specifier)`.
 
 ## License
 
