@@ -2,6 +2,7 @@
 // count alongside it, and any one can refuse.
 import { strict, duration, clientIP } from "../modules.mjs";
 import { problem } from "../proxy.mjs";
+import { windowStart } from "../shared.mjs";
 
 export default function rateLimit(block, setup = {}) {
   const counters = [];
@@ -26,9 +27,16 @@ export default function rateLimit(block, setup = {}) {
       let key = "global";
       if (c.key === "ip") key = `ip:${clientIP(req)}`;
       if (c.key === "consumer") key = req.line?.consumer ? `consumer:${req.line.consumer}` : `ip:${clientIP(req)}`;
-      let win = c.windows.get(key);
-      if (!win || now - win.start >= c.window) c.windows.set(key, (win = { start: now, count: 0 }));
-      win.count++;
+      let win;
+      if (c.shared) {
+        // counted across the boundary, in clock-aligned windows
+        const start = windowStart(now, c.window);
+        win = { start: start * 1000, count: Math.round(c.shared.add(`rateLimit/${c.name}/${key}`, c.window, start, 1)) };
+      } else {
+        win = c.windows.get(key);
+        if (!win || now - win.start >= c.window) c.windows.set(key, (win = { start: now, count: 0 }));
+        win.count++;
+      }
       const t = Math.ceil((win.start + c.window - now) / 1000);
       if (win.count > c.limit) { over ??= c; retry = Math.max(retry, t); }
       return `"${c.name}";r=${Math.max(c.limit - win.count, 0)};t=${t}`;

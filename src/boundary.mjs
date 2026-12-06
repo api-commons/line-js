@@ -1,11 +1,12 @@
 // Boundaries (BOUNDARIES.md): fetch, verify, federate, combine, refresh.
+import { Shared } from "./shared.mjs";
 import { createPublicKey, verify as verifySig } from "node:crypto";
 import { parse } from "yaml";
 import { ORDER, readSource, duration } from "./modules.mjs";
 import { build } from "./proxy.mjs";
 import { parseBudget } from "./modules/meter.mjs";
 
-const DOC_KEYS = ["boundary", "id", "version", "owner", "refresh", "parents", "floor"];
+const DOC_KEYS = ["boundary", "id", "version", "owner", "refresh", "parents", "state", "floor"];
 const FLOOR_KEYS = ["require", "timeouts", "rateLimit", "cors", "telemetry", "budget"];
 
 async function verify(ref, raw) {
@@ -32,6 +33,11 @@ export async function fetchChain(ref) {
       if (!d || typeof d !== "object" || Array.isArray(d)) throw new Error("not a mapping");
       for (const k of Object.keys(d)) if (!DOC_KEYS.includes(k)) throw new Error(`${k}: unknown key`);
       if (d.boundary !== "0.1" || !d.id || !d.version || !d.floor || typeof d.floor !== "object") throw new Error("boundary 0.1, id, version and floor are required");
+      if (d.state !== undefined) {
+        if (!d.state || typeof d.state !== "object" || Array.isArray(d.state)) throw new Error("state: must be an object");
+        for (const k of Object.keys(d.state)) if (k !== "url") throw new Error(`state.${k}: unknown key`);
+        if (typeof d.state.url !== "string" || !d.state.url) throw new Error("state.url: required");
+      }
       for (const k of Object.keys(d.floor)) if (!FLOOR_KEYS.includes(k)) throw new Error(`floor.${k}: not a floor setting`);
       for (const r of d.floor.require ?? []) if (!ORDER.includes(r)) throw new Error(`require: ${r} is not a module`);
       out.push(d);
@@ -53,9 +59,11 @@ const intersect = (a, b) => (a.includes("*") ? b : b.includes("*") ? a : a.filte
 /** A line's modules combined with every floor in the chain. */
 export function effective(config, chain) {
   const mods = { ...(config.modules ?? {}) };
-  const floor = { id: chain[0].id, version: chain[0].version, limits: [], extraOTLP: [], budgets: [] };
+  const floor = { id: chain[0].id, version: chain[0].version, limits: [], extraOTLP: [], budgets: [], shared: [] };
   chain.forEach((d, i) => {
     const f = d.floor;
+    let shared = null;
+    if (d.state) floor.shared.push((shared = new Shared(d.state.url, d.id)));
     for (const r of f.require ?? []) if (config.modules?.[r] === undefined) throw new Error(`boundary ${d.id} requires modules.${r}, which this line does not declare`);
     if (f.timeouts) {
       const cur = { ...(mods.timeouts ?? {}) };
@@ -71,11 +79,12 @@ export function effective(config, chain) {
       for (const k of Object.keys(l)) if (!["limit", "window", "key"].includes(k)) throw new Error(`boundary ${d.id}: rateLimit.${k}: unknown key`);
       const w = duration(l.window, `boundary ${d.id}: rateLimit.window`);
       if (!w || !Number.isInteger(l.limit) || l.limit < 1) throw new Error(`boundary ${d.id}: rateLimit: limit and window are required`);
-      floor.limits.push({ name: i ? `boundary-${i + 1}` : "boundary", limit: l.limit, window: w, key: l.key ?? "ip" });
+      floor.limits.push({ name: i ? `boundary-${i + 1}` : "boundary", limit: l.limit, window: w, key: l.key ?? "ip", shared });
     }
     if (f.budget) {
       const b = parseBudget(i ? `boundary-${i + 1}` : "boundary", f.budget, `boundary ${d.id}: budget`);
       if (config.modules?.meter === undefined) throw new Error(`boundary ${d.id} sets a budget, which needs modules.meter to count spend; declare meter`);
+      b.shared = shared;
       floor.budgets.push(b);
     }
     if (f.cors) {

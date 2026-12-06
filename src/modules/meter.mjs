@@ -1,3 +1,4 @@
+import { windowStart } from "../shared.mjs";
 import { parse } from "yaml";
 import { strict, duration, readSource, clientIP } from "../modules.mjs";
 import { problem } from "../proxy.mjs";
@@ -134,10 +135,16 @@ export default async function meter(block, setup) {
   return (req, res, next) => {
     const who = req.line?.consumer || "";
     const budgetKey = (b) => (b.key === "consumer" ? `${b.name}|${who || `ip:${clientIP(req)}`}` : b.name);
+    const sharedID = (b) => b.key === "consumer" ? (who ? `budget/${b.name}/consumer:${who}` : `budget/${b.name}/ip:${clientIP(req)}`) : `budget/${b.name}/global`;
     if (budgets.length) {
       const now = Date.now();
       let retry = 0;
       for (const b of budgets) {
+        if (b.shared) {
+          const start = windowStart(now, b.window);
+          if (b.shared.known(sharedID(b), b.window, start) >= b.limit - 1e-9) retry = Math.max(retry, Math.ceil((start * 1000 + b.window - now) / 1000));
+          continue;
+        }
         const sp = spent.get(budgetKey(b));
         if (sp && now - sp.start < b.window && sp.cost >= b.limit - 1e-9) retry = Math.max(retry, Math.ceil((sp.start + b.window - now) / 1000));
       }
@@ -209,6 +216,10 @@ export default async function meter(block, setup) {
       add(usage.get(key), n);
       const now = Date.now();
       for (const b of budgets) {
+        if (b.shared) {
+          if (n.cost > 0) b.shared.add(sharedID(b), b.window, windowStart(now, b.window), n.cost);
+          continue;
+        }
         const k = budgetKey(b);
         let sp = spent.get(k);
         if (!sp || now - sp.start >= b.window) spent.set(k, (sp = { start: now, cost: 0 }));

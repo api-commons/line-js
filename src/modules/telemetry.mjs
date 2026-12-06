@@ -10,8 +10,7 @@ const str = (key, v) => ({ key, value: { stringValue: v } });
 const int = (key, v) => ({ key, value: { intValue: String(v) } });
 const scope = { name: "line-js", version: SPEC_VERSION };
 
-// Names this process for as long as it runs (service.instance.id).
-const INSTANCE_ID = crypto.randomBytes(16).toString("hex");
+import { INSTANCE_ID } from "../shared.mjs";
 
 export default function telemetry(block, setup) {
   strict(block, ["otlp", "signals", "sampleRate"], "modules.telemetry");

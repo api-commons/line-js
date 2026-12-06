@@ -70,6 +70,7 @@ export async function build(config, mods = config.modules, boundary = null) {
   // inForce: every module this build runs, in order, declared or applied by the boundary.
   const inForce = ORDER.filter((n) => mods?.[n] !== undefined || (n === "rateLimit" && boundary?.limits?.length));
   const setup = { config, options, boundary, endpoints, inForce, onStop: (f) => stops.push(f) };
+  for (const sh of boundary?.shared ?? []) { sh.start(); stops.push(() => sh.stop()); }
   for (const name of ORDER) {
     const floorLimits = name === "rateLimit" && boundary?.limits?.length;
     if (mods?.[name] === undefined && !floorLimits) continue;
