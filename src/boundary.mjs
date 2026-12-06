@@ -105,14 +105,18 @@ async function buildChain(config, chain) {
 /** Build the first module set for a line with a boundary, and a function that keeps it fresh. */
 export async function startBoundary(config) {
   let { chain, all } = await fetchChain(config.boundary);
-  const built = await buildChain(config, chain);
+  let built = await buildChain(config, chain);
+  const first = built;
   const every = () => duration(chain[0].refresh, "refresh") || 60000;
   const watch = (server) => {
     const tick = async () => {
       try {
         const next = await fetchChain(config.boundary);
         if (next.all !== all) {
-          server.swap(await buildChain(config, next.chain));
+          const nb = await buildChain(config, next.chain);
+          server.swap(nb);
+          built.stop();
+          built = nb;
           ({ chain, all } = next);
           console.error(`line: boundary now at version ${chain[0].version}`);
         }
@@ -123,5 +127,5 @@ export async function startBoundary(config) {
     };
     setTimeout(tick, every());
   };
-  return { built, watch };
+  return { built: first, watch };
 }

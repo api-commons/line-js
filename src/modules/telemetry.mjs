@@ -25,14 +25,17 @@ export default function telemetry(block, setup) {
 
   // Dropped on failure: telemetry never holds up the line.
   const post = (path, body) => bases.forEach((b) => fetch(b + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(3000) }).catch(() => {}));
-  setInterval(() => {
+  const flush = () => {
     const batch = pending;
     pending = [];
     if (!batch.length) return;
     if (signals.includes("traces")) post("/v1/traces", traces(batch));
     if (signals.includes("logs")) post("/v1/logs", logs(batch));
     if (signals.includes("metrics")) post("/v1/metrics", metrics(batch));
-  }, 1000).unref();
+  };
+  const timer = setInterval(flush, 1000).unref();
+  // Replaced by a refresh: let in-flight requests finish, flush, stop.
+  setup.onStop?.(() => setTimeout(() => { clearInterval(timer); flush(); }, 2000).unref());
 
   const attributes = (r) => [str("http.request.method", r.method), str("url.path", r.path), int("http.response.status_code", r.status), str("server.address", r.host)];
   const traces = (batch) => ({ resourceSpans: [{ resource, scopeSpans: [{ scope, spans: batch.filter((r) => r.sampled).map((r) => ({

@@ -63,15 +63,18 @@ function send(req, res, target, options) {
 export async function build(config, mods = config.modules, boundary = null) {
   const chain = [];
   const options = {};
-  const setup = { config, options, boundary };
+  const stops = [];
+  // onStop: a module registers cleanup that runs when a boundary refresh replaces this build.
+  const setup = { config, options, boundary, onStop: (f) => stops.push(f) };
   for (const name of ORDER) {
     const floorLimits = name === "rateLimit" && boundary?.limits?.length;
     if (mods?.[name] === undefined && !floorLimits) continue;
     const { default: factory } = await import(new URL(modules.get(name), new URL("./modules.mjs", import.meta.url)));
-    const mw = await factory(mods?.[name], setup);
+    let mw;
+    try { mw = await factory(mods?.[name], setup); } catch (e) { stops.forEach((f) => f()); throw e; }
     if (mw) chain.push(mw);
   }
-  return { chain, options };
+  return { chain, options, stop: () => stops.forEach((f) => f()) };
 }
 
 /** The line for a validated configuration: core proxy plus declared modules. */
