@@ -75,7 +75,7 @@ export default async function meter(block, setup) {
   if (c.expose !== undefined && !String(c.expose).startsWith("/")) throw new Error("modules.meter.expose: must be a path starting with /");
   if (c.prices !== undefined && !Array.isArray(c.prices)) throw new Error("modules.meter.prices: must be a list");
   const prices = (c.prices ?? []).map((p, i) => {
-    strict(p, ["operation", "host", "method", ...NUMS], `modules.meter.prices[${i}]`);
+    strict(p, ["operation", "host", "method", "plan", ...NUMS], `modules.meter.prices[${i}]`);
     for (const k of NUMS) if (p[k] !== undefined && !(typeof p[k] === "number" && p[k] >= 0)) throw new Error(`modules.meter.prices[${i}]: prices cannot be negative`);
     return p;
   });
@@ -115,6 +115,7 @@ export default async function meter(block, setup) {
     const point = (name, u, extra, v, dbl) => {
       const attributes = [str("line.meter.operation", u.operation), str("line.meter.consumer", u.consumer), str("line.meter.direction", direction), str("line.meter.currency", currency)];
       if (u.model) attributes.push(str("line.meter.model", u.model));
+      if (u.plan) attributes.push(str("line.meter.plan", u.plan));
       const p = { attributes: [...attributes, ...extra], startTimeUnixNano: t0, timeUnixNano: now, ...(dbl ? { asDouble: round(v) } : { asInt: String(v) }) };
       if (!series.has(name)) series.set(name, []);
       series.get(name).push(p);
@@ -198,21 +199,22 @@ export default async function meter(block, setup) {
         else op = `${req.method} /${new URL(req.url, "http://line.invalid").pathname.replace(/^\//, "").split("/")[0]}`;
       }
       const consumer = who || "anonymous";
+      const plan = req.line?.plan || "";
       const n = { ...blank(), calls: 1, bytesIn, bytesOut };
       let model;
       [n.inputTokens, n.outputTokens, model] = kind === "json" ? tokens(Buffer.concat(body).toString("utf8")) : kind === "stream" && lastUsage ? tokens(lastUsage) : [0, 0, ""];
       model ||= streamModel;
       if (status >= 400) n.errors = 1;
       else {
-        const p = prices.find((p) => (!p.operation || p.operation === op) && (!p.host || p.host.toLowerCase() === host.toLowerCase()) && (!p.method || p.method.toUpperCase() === req.method.toUpperCase()));
+        const p = prices.find((p) => (!p.operation || p.operation === op) && (!p.host || p.host.toLowerCase() === host.toLowerCase()) && (!p.method || p.method.toUpperCase() === req.method.toUpperCase()) && (!p.plan || p.plan === plan));
         if (p) n.cost = (p.call ?? 0) + ((p.megabyte ?? 0) * (n.bytesIn + n.bytesOut)) / 1e6 + ((p.inputTokens ?? 0) * n.inputTokens) / 1e6 + ((p.outputTokens ?? 0) * n.outputTokens) / 1e6;
         else if (plans) {
           const pl = planFor(plans, !!c.plans.plan, model);
           if (pl) n.cost = pl.perCall + pl.input * n.inputTokens + pl.output * n.outputTokens;
         }
       }
-      const key = `${op}\u0000${consumer}\u0000${model}`;
-      if (!usage.has(key)) usage.set(key, { operation: op, consumer, ...(model ? { model } : {}), ...blank() });
+      const key = `${op}\u0000${consumer}\u0000${model}\u0000${plan}`;
+      if (!usage.has(key)) usage.set(key, { operation: op, consumer, ...(model ? { model } : {}), ...(plan ? { plan } : {}), ...blank() });
       add(usage.get(key), n);
       const now = Date.now();
       for (const b of budgets) {

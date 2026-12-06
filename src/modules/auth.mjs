@@ -1,18 +1,19 @@
 import crypto from "node:crypto";
 import { parse } from "yaml";
-import { strict, readSource } from "../modules.mjs";
+import { strict, readSource, duration } from "../modules.mjs";
+import { verifySigned } from "../boundary.mjs";
 import { problem } from "../proxy.mjs";
 
 const LEEWAY = 60;
 const sha256 = (s) => crypto.createHash("sha256").update(s).digest("hex");
 const same = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
-export default async function auth(block) {
+export default async function auth(block, setup) {
   strict(block, ["apiKey", "jwt"], "modules.auth");
   const methods = [];
   let challenge = "";
   if (block.apiKey !== undefined) {
-    methods.push(await apiKey(block.apiKey));
+    methods.push(await apiKey(block.apiKey, setup));
     challenge = `ApiKey in="${block.apiKey.in}", name="${block.apiKey.name}"`;
   }
   if (block.jwt !== undefined) {
@@ -25,7 +26,7 @@ export default async function auth(block) {
     for (const m of methods) {
       const v = await m(req);
       if (v.consumer) {
-        req.line = { ...req.line, consumer: v.consumer };
+        req.line = { ...req.line, consumer: v.consumer, ...(v.plan ? { plan: v.plan } : {}) };
         return next();
       }
       scopeShort ||= Boolean(v.insufficientScope);
@@ -39,12 +40,12 @@ export default async function auth(block) {
   };
 }
 
-async function apiKey(c) {
-  strict(c, ["in", "name", "keys"], "modules.auth.apiKey");
-  if (!["header", "query"].includes(c.in) || !c.name || !c.keys) throw new Error("modules.auth.apiKey: needs in (header or query), name and keys");
+async function loadKeys(c) {
   let doc;
   try {
-    doc = parse(await readSource(c.keys));
+    const raw = await readSource(c.keys);
+    if (c.key) await verifySigned(c.keys, c.key, raw);
+    doc = parse(raw);
   } catch (err) {
     throw new Error(`modules.auth.apiKey.keys: ${err.message}`);
   }
@@ -52,13 +53,36 @@ async function apiKey(c) {
   keys.forEach((k, i) => {
     if (!k?.consumer || Boolean(k.key) === Boolean(k.sha256)) throw new Error(`modules.auth.apiKey.keys[${i}]: needs a consumer and exactly one of key or sha256`);
   });
+  return keys;
+}
+
+async function apiKey(c, setup) {
+  strict(c, ["in", "name", "keys", "key", "refresh"], "modules.auth.apiKey");
+  if (!["header", "query"].includes(c.in) || !c.name || !c.keys) throw new Error("modules.auth.apiKey: needs in (header or query), name and keys");
+  let every = 60000;
+  if (c.refresh !== undefined) {
+    every = duration(c.refresh, "modules.auth.apiKey.refresh");
+    if (!(every > 0)) throw new Error("modules.auth.apiKey.refresh: a duration like 60s");
+  }
+  let keys = await loadKeys(c);
+  if (/^https?:\/\//.test(c.keys)) {
+    let busy = false;
+    const timer = setInterval(async () => {
+      if (busy) return;
+      busy = true;
+      try { keys = await loadKeys(c); }
+      catch (e) { console.error(`line: auth: keeping the last good consumer list: ${e.message}`); }
+      finally { busy = false; }
+    }, every).unref();
+    setup?.onStop?.(() => clearInterval(timer));
+  }
   const name = c.name.toLowerCase();
   return (req) => {
     const presented = c.in === "header" ? req.headers[name] : new URL(req.url, "http://line.invalid").searchParams.get(c.name);
     if (!presented || typeof presented !== "string") return {};
     const digest = sha256(presented);
     const hit = keys.find((k) => (k.key ? same(k.key, presented) : same(k.sha256.toLowerCase(), digest)));
-    return hit ? { consumer: hit.consumer } : {};
+    return hit ? { consumer: hit.consumer, ...(hit.plan ? { plan: String(hit.plan) } : {}) } : {};
   };
 }
 

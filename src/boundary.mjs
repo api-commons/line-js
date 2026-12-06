@@ -9,6 +9,9 @@ import { parseBudget } from "./modules/meter.mjs";
 const DOC_KEYS = ["boundary", "id", "version", "owner", "refresh", "parents", "state", "floor"];
 const FLOOR_KEYS = ["require", "timeouts", "rateLimit", "cors", "telemetry", "budget"];
 
+/** Check a document fetched from url against the detached ES256 signature at <url>.sig, made by the JWK at key. */
+export const verifySigned = (url, key, raw) => verify({ url, key }, raw);
+
 async function verify(ref, raw) {
   const jwk = JSON.parse(await readSource(ref.key));
   if (jwk.kty !== "EC" || jwk.crv !== "P-256") throw new Error("key: not an EC P-256 JWK");
