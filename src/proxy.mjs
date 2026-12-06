@@ -60,23 +60,25 @@ function send(req, res, target, options) {
 }
 
 /** Load each declared module, in order, and return the middleware chain. */
-async function build(config, options) {
+export async function build(config, mods = config.modules, boundary = null) {
   const chain = [];
-  const setup = { config, options };
+  const options = {};
+  const setup = { config, options, boundary };
   for (const name of ORDER) {
-    if (config.modules?.[name] === undefined) continue;
+    const floorLimits = name === "rateLimit" && boundary?.limits?.length;
+    if (mods?.[name] === undefined && !floorLimits) continue;
     const { default: factory } = await import(new URL(modules.get(name), new URL("./modules.mjs", import.meta.url)));
-    const mw = await factory(config.modules[name], setup);
+    const mw = await factory(mods?.[name], setup);
     if (mw) chain.push(mw);
   }
-  return chain;
+  return { chain, options };
 }
 
 /** The line for a validated configuration: core proxy plus declared modules. */
-export async function createLine(config) {
-  const options = {};
-  const chain = await build(config, options);
-  const core = (req, res) => {
+export async function createLine(config, built) {
+  const current = built ?? (await build(config));
+  const { options } = current;
+  const core = (req, res, options) => {
     if (config.mode === "reverse") {
       const incoming = new URL(req.url, "http://line.invalid");
       const routed = options.target?.(incoming.pathname);
@@ -89,12 +91,15 @@ export async function createLine(config) {
     if (!/^https?:\/\//i.test(req.url)) return problem(res, 400, "Bad Request", "forward mode needs an absolute-form request or CONNECT");
     send(req, res, new URL(req.url), options);
   };
-  const handle = (req, res, i = 0) => {
-    if (i === chain.length) return core(req, res);
-    Promise.resolve(chain[i](req, res, () => handle(req, res, i + 1))).catch((err) => problem(res, 500, "Internal Server Error", err.message));
+  const handle = (req, res, built = current, i = 0) => {
+    const { chain } = built;
+    if (i === chain.length) return send0(req, res, built);
+    Promise.resolve(chain[i](req, res, () => handle(req, res, built, i + 1))).catch((err) => problem(res, 500, "Internal Server Error", err.message));
   };
 
-  const server = http.createServer((req, res) => handle(req, res));
+  const send0 = (req, res, built) => core(req, res, built.options);
+  const server = http.createServer((req, res) => handle(req, res, server.line ?? current));
+  server.swap = (next) => { server.line = next; };
   if (options.idleTimeout) server.keepAliveTimeout = options.idleTimeout;
 
   server.on("connect", (req, client, head) => {

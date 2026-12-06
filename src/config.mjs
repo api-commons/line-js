@@ -34,7 +34,14 @@ export function validate(c) {
   if (typeof c.listen !== "string" || !/^([^:]*):([0-9]{1,5})$/.test(c.listen)) errs.push(`listen: ${JSON.stringify(c.listen)} must be host:port`);
   if (c.mode === "forward" && c.modules?.routes !== undefined) errs.push("modules.routes: reverse mode only");
   if (c.modules !== undefined && (typeof c.modules !== "object" || Array.isArray(c.modules) || c.modules === null)) errs.push("modules: must be a mapping");
-  if (c.boundary !== undefined) errs.push("boundary: boundaries are not implemented in this install");
+  if (c.boundary !== undefined) {
+    const b = c.boundary;
+    if (!b || typeof b !== "object" || Array.isArray(b)) errs.push("boundary: must be a mapping");
+    else {
+      for (const k of Object.keys(b)) if (!["url", "key"].includes(k)) errs.push(`boundary.${k}: unknown key`);
+      if (typeof b.url !== "string" || !b.url) errs.push("boundary.url: required");
+    }
+  }
   const missing = Object.keys(c.modules ?? {}).filter((m) => !modules.has(m)).sort();
   if (missing.length) errs.push(`modules: not provided by this install: ${missing.join(", ")}`);
   if (errs.length) throw new Error(errs.join("; "));

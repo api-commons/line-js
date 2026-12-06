@@ -1,30 +1,43 @@
+// A line's own limit is "default"; boundary limits ("boundary", "boundary-2", ...)
+// count alongside it, and any one can refuse.
 import { strict, duration, clientIP } from "../modules.mjs";
 import { problem } from "../proxy.mjs";
 
-export default function rateLimit(block) {
-  strict(block, ["limit", "window", "key"], "modules.rateLimit");
-  const limit = block.limit;
-  if (!Number.isInteger(limit) || limit < 1) throw new Error("modules.rateLimit.limit: must be at least 1");
-  const length = duration(block.window, "modules.rateLimit.window");
-  if (!length) throw new Error("modules.rateLimit.window: required");
-  const keyBy = block.key ?? "ip";
-  if (!["ip", "consumer", "global"].includes(keyBy)) throw new Error(`modules.rateLimit.key: ${JSON.stringify(keyBy)} must be ip, consumer or global`);
-  const windows = new Map();
-  const policy = `"default";q=${limit};w=${Math.floor(length / 1000)}`;
+export default function rateLimit(block, setup = {}) {
+  const counters = [];
+  if (block !== undefined) {
+    strict(block, ["limit", "window", "key"], "modules.rateLimit");
+    if (!Number.isInteger(block.limit) || block.limit < 1) throw new Error("modules.rateLimit.limit: must be at least 1");
+    const window = duration(block.window, "modules.rateLimit.window");
+    if (!window) throw new Error("modules.rateLimit.window: required");
+    counters.push({ name: "default", limit: block.limit, window, key: block.key ?? "ip" });
+  }
+  counters.push(...(setup.boundary?.limits ?? []).map((l) => ({ ...l })));
+  for (const c of counters) {
+    if (!["ip", "consumer", "global"].includes(c.key)) throw new Error(`modules.rateLimit.key: ${JSON.stringify(c.key)} must be ip, consumer or global`);
+    c.windows = new Map();
+  }
+  const policy = counters.map((c) => `"${c.name}";q=${c.limit};w=${Math.floor(c.window / 1000)}`).join(", ");
   return (req, res, next) => {
-    let key = "global";
-    if (keyBy === "ip") key = `ip:${clientIP(req)}`;
-    if (keyBy === "consumer") key = req.line?.consumer ? `consumer:${req.line.consumer}` : `ip:${clientIP(req)}`;
     const now = Date.now();
-    let win = windows.get(key);
-    if (!win || now - win.start >= length) windows.set(key, (win = { start: now, count: 0 }));
-    win.count++;
-    const t = Math.ceil((win.start + length - now) / 1000);
+    let over = null;
+    let retry = 0;
+    const states = counters.map((c) => {
+      let key = "global";
+      if (c.key === "ip") key = `ip:${clientIP(req)}`;
+      if (c.key === "consumer") key = req.line?.consumer ? `consumer:${req.line.consumer}` : `ip:${clientIP(req)}`;
+      let win = c.windows.get(key);
+      if (!win || now - win.start >= c.window) c.windows.set(key, (win = { start: now, count: 0 }));
+      win.count++;
+      const t = Math.ceil((win.start + c.window - now) / 1000);
+      if (win.count > c.limit) { over ??= c; retry = Math.max(retry, t); }
+      return `"${c.name}";r=${Math.max(c.limit - win.count, 0)};t=${t}`;
+    });
     res.setHeader("ratelimit-policy", policy);
-    res.setHeader("ratelimit", `"default";r=${Math.max(limit - win.count, 0)};t=${t}`);
-    if (win.count > limit) {
-      res.setHeader("retry-after", String(t));
-      return problem(res, 429, "Too Many Requests", `limit of ${limit} per ${block.window} reached`);
+    res.setHeader("ratelimit", states.join(", "));
+    if (over) {
+      res.setHeader("retry-after", String(retry));
+      return problem(res, 429, "Too Many Requests", `${over.name} limit of ${over.limit} per ${over.window / 1000}s reached`);
     }
     next();
   };

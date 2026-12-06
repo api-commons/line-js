@@ -19,10 +19,12 @@ export default function telemetry(block, setup) {
   if (typeof rate !== "number" || rate < 0 || rate > 1) throw new Error("modules.telemetry.sampleRate: must be between 0 and 1");
   const base = block.otlp.replace(/\/$/, "");
   const resource = { attributes: [str("service.name", setup.config.name ?? "line")] };
+  const bases = [base, ...(setup.boundary?.extraOTLP ?? []).map((u) => u.replace(/\/$/, ""))];
+  if (setup.boundary) resource.attributes.push(str("line.boundary.id", setup.boundary.id), str("line.boundary.version", setup.boundary.version));
   let pending = [];
 
   // Dropped on failure: telemetry never holds up the line.
-  const post = (path, body) => fetch(base + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(3000) }).catch(() => {});
+  const post = (path, body) => bases.forEach((b) => fetch(b + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(3000) }).catch(() => {}));
   setInterval(() => {
     const batch = pending;
     pending = [];
