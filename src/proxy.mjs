@@ -67,7 +67,9 @@ export async function build(config, mods = config.modules, boundary = null) {
   // onStop: a module registers cleanup that runs when a boundary refresh replaces this build.
   // endpoints: paths the line answers itself, for GET from loopback clients only (e.g. meter's usage).
   const endpoints = new Map();
-  const setup = { config, options, boundary, endpoints, onStop: (f) => stops.push(f) };
+  // inForce: every module this build runs, in order, declared or applied by the boundary.
+  const inForce = ORDER.filter((n) => mods?.[n] !== undefined || (n === "rateLimit" && boundary?.limits?.length));
+  const setup = { config, options, boundary, endpoints, inForce, onStop: (f) => stops.push(f) };
   for (const name of ORDER) {
     const floorLimits = name === "rateLimit" && boundary?.limits?.length;
     if (mods?.[name] === undefined && !floorLimits) continue;

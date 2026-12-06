@@ -68,7 +68,7 @@ function planFor(plans, fixed, model) {
  * cost, by operation and consumer (MODULES.md#meter).
  */
 export default async function meter(block, setup) {
-  const c = strict(block ?? {}, ["currency", "expose", "prices", "plans", "budget"], "modules.meter");
+  const c = strict(block ?? {}, ["currency", "direction", "expose", "prices", "plans", "budget"], "modules.meter");
   const currency = c.currency ?? "USD";
   if (!/^[A-Z]{3}$/.test(currency)) throw new Error(`modules.meter.currency: ${JSON.stringify(currency)} is not a three-letter currency code`);
   if (c.expose !== undefined && !String(c.expose).startsWith("/")) throw new Error("modules.meter.expose: must be a path starting with /");
@@ -88,7 +88,8 @@ export default async function meter(block, setup) {
   if (c.budget !== undefined) budgets.push(parseBudget("default", c.budget, "modules.meter.budget"));
   budgets.push(...(setup.boundary?.budgets ?? []));
   const spent = new Map(); // budget name + key -> {start, cost}
-  const direction = setup.config.mode === "forward" ? "consumed" : "produced";
+  if (c.direction !== undefined && c.direction !== "produced" && c.direction !== "consumed") throw new Error(`modules.meter: direction: ${JSON.stringify(c.direction)} must be produced or consumed`);
+  const direction = c.direction ?? (setup.config.mode === "forward" ? "consumed" : "produced");
   const name = setup.config.name || "line";
   const since = new Date().toISOString().replace(/\.\d+Z$/, "Z");
   const usage = new Map();

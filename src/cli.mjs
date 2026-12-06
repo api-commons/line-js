@@ -90,16 +90,25 @@ async function source(from) {
   return { raw: readFileSync(abs, "utf8"), src: pathToFileURL(abs).href };
 }
 
-function writeMeter(w, forward) {
-  if (forward) {
+function writeMeter(w, forward, direction = "") {
+  if (direction === "consumed") {
+    w("  # The economics of what your application consumes from this provider: calls, bytes,");
+    w("  # AI tokens and cost, by operation and model. Point your SDK's base URL at this line.");
+    w("  # Usage is served at /_line/usage, to this machine only.");
+    w("  meter:");
+    w("    direction: consumed");
+    w("    expose: /_line/usage");
+  } else if (forward) {
     w("  # The economics of what your application consumes: calls, bytes, AI tokens and cost,");
     w("  # by the provider called. Usage is served at /_line/usage, to this machine only.");
   } else {
     w("  # The economics of this API: calls, bytes, AI tokens and cost, by operation and");
     w("  # consumer. Usage is served at /_line/usage, to this machine only.");
   }
-  w("  meter:");
-  w("    expose: /_line/usage");
+  if (direction !== "consumed") {
+    w("  meter:");
+    w("    expose: /_line/usage");
+  }
   w("    # Add prices to see cost (the first matching rule applies; errors are never priced):");
   w("    # prices:");
   if (forward) {
@@ -120,7 +129,8 @@ function writeMeter(w, forward) {
 }
 
 /** Write a commented configuration that starts as it is. */
-export async function init({ from = "", out = "line.yaml", mode = "reverse", upstream = "", force = false } = {}) {
+export async function init({ from = "", out = "line.yaml", mode = "reverse", upstream = "", direction = "", force = false } = {}) {
+  if (direction && direction !== "produced" && direction !== "consumed") throw new Error(`--direction: ${JSON.stringify(direction)} must be produced or consumed`);
   if (existsSync(out) && !force) throw new Error(`${out} already exists; pass --force to replace it`);
   const lines = [];
   const w = (s) => lines.push(s);
@@ -193,7 +203,7 @@ export async function init({ from = "", out = "line.yaml", mode = "reverse", ups
     w(`    openapi: ${q(spec)}`);
     res.modules.push("routes");
   }
-  writeMeter(w, false);
+  writeMeter(w, false, direction);
   res.modules.push("meter");
   for (const n of Object.keys(schemes).sort()) {
     const s = schemes[n] ?? {};

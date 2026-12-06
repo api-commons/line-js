@@ -10,6 +10,9 @@ const str = (key, v) => ({ key, value: { stringValue: v } });
 const int = (key, v) => ({ key, value: { intValue: String(v) } });
 const scope = { name: "line-js", version: SPEC_VERSION };
 
+// Names this process for as long as it runs (service.instance.id).
+const INSTANCE_ID = crypto.randomBytes(16).toString("hex");
+
 export default function telemetry(block, setup) {
   strict(block, ["otlp", "signals", "sampleRate"], "modules.telemetry");
   if (!/^https?:\/\//.test(block.otlp ?? "")) throw new Error("modules.telemetry.otlp: an http(s) URL is required");
@@ -18,7 +21,9 @@ export default function telemetry(block, setup) {
   const rate = block.sampleRate ?? 1;
   if (typeof rate !== "number" || rate < 0 || rate > 1) throw new Error("modules.telemetry.sampleRate: must be between 0 and 1");
   const base = block.otlp.replace(/\/$/, "");
-  const resource = { attributes: [str("service.name", setup.config.name ?? "line")] };
+  const resource = { attributes: [str("service.name", setup.config.name ?? "line"), str("service.instance.id", INSTANCE_ID), str("line.mode", setup.config.mode)] };
+  if (setup.config.upstream) resource.attributes.push(str("line.upstream", setup.config.upstream));
+  resource.attributes.push(str("line.modules", (setup.inForce ?? []).join(",")));
   const bases = [base, ...(setup.boundary?.extraOTLP ?? []).map((u) => u.replace(/\/$/, ""))];
   if (setup.boundary) resource.attributes.push(str("line.boundary.id", setup.boundary.id), str("line.boundary.version", setup.boundary.version));
   setup.metrics ??= []; // other modules (meter) add metric objects here

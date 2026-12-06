@@ -28,7 +28,7 @@ const usage = () => { console.error("usage: line [run|check|explain] <config> | 
 
 if (cmd === "init") {
   try {
-    const res = await init({ from: flags.from, out: flags.out, mode: flags.mode, upstream: flags.upstream, force: flags.force });
+    const res = await init({ from: flags.from, out: flags.out, mode: flags.mode, upstream: flags.upstream, direction: flags.direction, force: flags.force });
     say(res, `wrote ${res.written}\nnext:\n  ${res.next.join("\n  ")}\n`);
     process.exit(0);
   } catch (err) {

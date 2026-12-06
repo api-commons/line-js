@@ -19,7 +19,7 @@ const str = { type: "string" };
 const props = (required, properties) => ({ type: "object", properties, ...(required.length ? { required } : {}) });
 const TOOLS = [
   { name: "line_init", description: "Write a commented Line configuration that starts as it is, from an OpenAPI, an APIs.json or the URL of an API (or for outbound calls, mode forward). Never overwrites without force.",
-    inputSchema: props(["out"], { from: str, out: str, mode: { enum: ["reverse", "forward"] }, upstream: str, force: { type: "boolean" } }) },
+    inputSchema: props(["out"], { from: str, out: str, mode: { enum: ["reverse", "forward"] }, upstream: str, direction: { enum: ["produced", "consumed"], description: "consumed: a reverse line in front of a provider your application calls" }, force: { type: "boolean" } }) },
   { name: "line_check", description: "Would this line start? If not, every reason, with the setting it concerns and a fix to apply.", inputSchema: props(["config"], { config: str }) },
   { name: "line_explain", description: "What this line does, module by module, in plain language.", inputSchema: props(["config"], { config: str }) },
   { name: "line_module", description: "What a module does, a YAML block that turns it on, and where it is specified. Omit module for all of them.", inputSchema: props([], { module: str }) },
@@ -29,7 +29,7 @@ const TOOLS = [
 async function callTool(name, a = {}) {
   switch (name) {
     case "line_init":
-      return init({ from: a.from ?? "", out: a.out ?? "line.yaml", mode: a.mode || "reverse", upstream: a.upstream ?? "", force: !!a.force });
+      return init({ from: a.from ?? "", out: a.out ?? "line.yaml", mode: a.mode || "reverse", upstream: a.upstream ?? "", direction: a.direction ?? "", force: !!a.force });
     case "line_check": {
       if (!a.config) throw new Error("config is required: the path of a line configuration");
       const issues = await check(a.config);
