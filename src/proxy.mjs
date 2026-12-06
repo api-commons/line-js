@@ -68,12 +68,13 @@ export async function build(config, mods = config.modules, boundary = null) {
   // endpoints: paths the line answers itself, for GET from loopback clients only (e.g. meter's usage).
   const endpoints = new Map();
   // inForce: every module this build runs, in order, declared or applied by the boundary.
-  const inForce = ORDER.filter((n) => mods?.[n] !== undefined || (n === "rateLimit" && boundary?.limits?.length));
+  // rateLimit also runs when a boundary sets limits, or when API keys may carry plan limits.
+  const implied = (n) => n === "rateLimit" && Boolean(boundary?.limits?.length || (mods?.auth && typeof mods.auth === "object" && mods.auth.apiKey != null));
+  const inForce = ORDER.filter((n) => mods?.[n] !== undefined || implied(n));
   const setup = { config, options, boundary, endpoints, inForce, onStop: (f) => stops.push(f) };
   for (const sh of boundary?.shared ?? []) { sh.start(); stops.push(() => sh.stop()); }
   for (const name of ORDER) {
-    const floorLimits = name === "rateLimit" && boundary?.limits?.length;
-    if (mods?.[name] === undefined && !floorLimits) continue;
+    if (mods?.[name] === undefined && !implied(name)) continue;
     const { default: factory } = await import(new URL(modules.get(name), new URL("./modules.mjs", import.meta.url)));
     let mw;
     try { mw = await factory(mods?.[name], setup); } catch (e) { stops.forEach((f) => f()); throw e; }

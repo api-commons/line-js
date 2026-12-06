@@ -85,7 +85,8 @@ export default async function meter(block, setup) {
     try { const p = await loadPlans(c.plans); plans = p.plans; pricing = { source: c.plans.url, modified: p.modified }; }
     catch (e) { throw new Error(`modules.meter.plans: ${c.plans.url}: ${e.message}`); }
   }
-  const budgets = [];
+  const baseBudgets = [];
+  const budgets = baseBudgets;
   if (c.budget !== undefined) budgets.push(parseBudget("default", c.budget, "modules.meter.budget"));
   budgets.push(...(setup.boundary?.budgets ?? []));
   const spent = new Map(); // budget name + key -> {start, cost}
@@ -135,6 +136,8 @@ export default async function meter(block, setup) {
 
   return (req, res, next) => {
     const who = req.line?.consumer || "";
+    const planBudget = req.line?.planLimits?.budget;
+    const budgets = planBudget ? [...baseBudgets, planBudget] : baseBudgets;
     const budgetKey = (b) => (b.key === "consumer" ? `${b.name}|${who || `ip:${clientIP(req)}`}` : b.name);
     const sharedID = (b) => b.key === "consumer" ? (who ? `budget/${b.name}/consumer:${who}` : `budget/${b.name}/ip:${clientIP(req)}`) : `budget/${b.name}/global`;
     if (budgets.length) {

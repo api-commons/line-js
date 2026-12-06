@@ -26,7 +26,7 @@ export default async function auth(block, setup) {
     for (const m of methods) {
       const v = await m(req);
       if (v.consumer) {
-        req.line = { ...req.line, consumer: v.consumer, ...(v.plan ? { plan: v.plan } : {}) };
+        req.line = { ...req.line, consumer: v.consumer, ...(v.plan ? { plan: v.plan } : {}), ...(v.limits ? { planLimits: v.limits } : {}) };
         return next();
       }
       scopeShort ||= Boolean(v.insufficientScope);
@@ -40,7 +40,7 @@ export default async function auth(block, setup) {
   };
 }
 
-async function loadKeys(c) {
+async function loadKeys(c, metered) {
   let doc;
   try {
     const raw = await readSource(c.keys);
@@ -50,10 +50,35 @@ async function loadKeys(c) {
     throw new Error(`modules.auth.apiKey.keys: ${err.message}`);
   }
   const keys = doc?.keys ?? [];
+  const plans = new Map();
+  const docPlans = doc?.plans ?? {};
+  if (typeof docPlans !== "object" || Array.isArray(docPlans)) throw new Error("modules.auth.apiKey.keys: plans must be a mapping");
+  for (const [name, p] of Object.entries(docPlans)) {
+    const where = `modules.auth.apiKey.keys: plans.${name}`;
+    strict(p ?? {}, ["rateLimit", "budget"], where);
+    // the plan and its settings: changed settings count afresh
+    const pl = { plan: name, id: `${name}|${JSON.stringify(p?.rateLimit ?? null)}|${JSON.stringify(p?.budget ?? null)}` };
+    if (p?.rateLimit != null) {
+      const r = strict(p.rateLimit, ["limit", "window"], `${where}.rateLimit`);
+      let w = 0;
+      try { w = duration(r.window, `${where}.rateLimit.window`); } catch {}
+      if (!w || !Number.isInteger(r.limit) || r.limit < 1) throw new Error(`${where}.rateLimit: a limit of at least 1 and a window like 60s`);
+      pl.rate = { name: "plan", limit: r.limit, window: w, key: "consumer" };
+    }
+    if (p?.budget != null) {
+      const b = strict(p.budget, ["limit", "window"], `${where}.budget`);
+      let w = 0;
+      try { w = duration(b.window, `${where}.budget.window`); } catch {}
+      if (!w || !(typeof b.limit === "number" && b.limit > 0)) throw new Error(`${where}.budget: a positive limit and a window like 24h`);
+      if (!metered) throw new Error(`${where}.budget: a plan budget is spent at the meter's prices, and this line declares no meter`);
+      pl.budget = { name: `plan ${pl.id}`, limit: b.limit, window: w, key: "consumer" };
+    }
+    if (pl.rate || pl.budget) plans.set(name, pl);
+  }
   keys.forEach((k, i) => {
     if (!k?.consumer || Boolean(k.key) === Boolean(k.sha256)) throw new Error(`modules.auth.apiKey.keys[${i}]: needs a consumer and exactly one of key or sha256`);
   });
-  return keys;
+  return { keys, plans };
 }
 
 async function apiKey(c, setup) {
@@ -64,13 +89,14 @@ async function apiKey(c, setup) {
     every = duration(c.refresh, "modules.auth.apiKey.refresh");
     if (!(every > 0)) throw new Error("modules.auth.apiKey.refresh: a duration like 60s");
   }
-  let keys = await loadKeys(c);
+  const metered = setup?.config?.modules?.meter !== undefined;
+  let list = await loadKeys(c, metered);
   if (/^https?:\/\//.test(c.keys)) {
     let busy = false;
     const timer = setInterval(async () => {
       if (busy) return;
       busy = true;
-      try { keys = await loadKeys(c); }
+      try { list = await loadKeys(c, metered); }
       catch (e) { console.error(`line: auth: keeping the last good consumer list: ${e.message}`); }
       finally { busy = false; }
     }, every).unref();
@@ -81,8 +107,11 @@ async function apiKey(c, setup) {
     const presented = c.in === "header" ? req.headers[name] : new URL(req.url, "http://line.invalid").searchParams.get(c.name);
     if (!presented || typeof presented !== "string") return {};
     const digest = sha256(presented);
+    const { keys, plans } = list;
     const hit = keys.find((k) => (k.key ? same(k.key, presented) : same(k.sha256.toLowerCase(), digest)));
-    return hit ? { consumer: hit.consumer, ...(hit.plan ? { plan: String(hit.plan) } : {}) } : {};
+    if (!hit) return {};
+    const limits = hit.plan !== undefined && hit.plan !== null ? plans.get(String(hit.plan)) : undefined;
+    return { consumer: hit.consumer, ...(hit.plan ? { plan: String(hit.plan) } : {}), ...(limits ? { limits } : {}) };
   };
 }
 

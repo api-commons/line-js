@@ -19,11 +19,22 @@ export default function rateLimit(block, setup = {}) {
     c.windows = new Map();
   }
   const policy = counters.map((c) => `"${c.name}";q=${c.limit};w=${Math.floor(c.window / 1000)}`).join(", ");
+  const plans = new Map(); // plan limits, by plan and settings
   return (req, res, next) => {
     const now = Date.now();
     let over = null;
     let retry = 0;
-    const states = counters.map((c) => {
+    let all = counters;
+    let pol = policy;
+    const p = req.line?.planLimits;
+    if (p?.rate) {
+      let pc = plans.get(p.id);
+      if (!pc) plans.set(p.id, (pc = { ...p.rate, windows: new Map() }));
+      all = [...counters, pc];
+      pol = [policy, `"plan";q=${pc.limit};w=${Math.floor(pc.window / 1000)}`].filter(Boolean).join(", ");
+    }
+    if (!all.length) return next();
+    const states = all.map((c) => {
       let key = "global";
       if (c.key === "ip") key = `ip:${clientIP(req)}`;
       if (c.key === "consumer") key = req.line?.consumer ? `consumer:${req.line.consumer}` : `ip:${clientIP(req)}`;
@@ -41,7 +52,7 @@ export default function rateLimit(block, setup = {}) {
       if (win.count > c.limit) { over ??= c; retry = Math.max(retry, t); }
       return `"${c.name}";r=${Math.max(c.limit - win.count, 0)};t=${t}`;
     });
-    res.setHeader("ratelimit-policy", policy);
+    res.setHeader("ratelimit-policy", pol);
     res.setHeader("ratelimit", states.join(", "));
     if (over) {
       res.setHeader("retry-after", String(retry));
