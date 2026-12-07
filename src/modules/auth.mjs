@@ -223,11 +223,12 @@ function jwt(c, plans) {
     const p = prefix.replace(/\/$/, "");
     return p === "" || path === p || path.startsWith(p + "/");
   };
-  // the audiences a token must carry one of on this path: the longest matching prefix's, else the line-wide ones
+  // the audiences a token must carry one of on this path: the longest matching prefix's, else the line-wide ones.
+  // null means none are configured (no check); a matching prefix whose audiences all drop out lets no token through.
   const audiencesFor = (path) => {
     let best = null;
     for (const a of audiences) if (under(path, a.prefix) && (!best || a.prefix.length > best.prefix.length)) best = a;
-    if (!best) return audience;
+    if (!best) return audience.length ? audience : null;
     const seg = path.slice(best.prefix.replace(/\/$/, "").length).replace(/^\//, "").split("/")[0];
     const out = [];
     for (const x of best.audience) {
@@ -290,7 +291,7 @@ function jwt(c, plans) {
     if (typeof claims.nbf === "number" && now + LEEWAY < claims.nbf) return {};
     const want = audiencesFor(new URL(req.url, "http://line.invalid").pathname);
     const aud = typeof claims.aud === "string" ? [claims.aud] : Array.isArray(claims.aud) ? claims.aud : [];
-    if (want.length && !aud.some((a) => want.includes(a))) return {};
+    if (want && !aud.some((a) => want.includes(a))) return {};
     const granted = [...(Array.isArray(claims.scp) ? claims.scp : []), ...String(claims.scope ?? "").split(/\s+/).filter(Boolean)];
     if ((c.scopes ?? []).some((s) => !granted.includes(s))) return { insufficientScope: true };
     const plan = planOf(claims, granted);
