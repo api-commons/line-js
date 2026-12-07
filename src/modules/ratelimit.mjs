@@ -39,15 +39,15 @@ export default function rateLimit(block, setup = {}) {
     let all = counters;
     let pol = policy;
     const p = req.line?.planLimits;
-    if (p?.rate) {
+    if (p?.rates?.length) {
       for (const [id, old] of plans) {
         // settings replaced by a refresh, once their windows are over
-        if (id !== p.id && sweep(old, now) === 0) plans.delete(id);
+        if (id !== p.id && old.reduce((n, c) => n + sweep(c, now), 0) === 0) plans.delete(id);
       }
-      let pc = plans.get(p.id);
-      if (!pc) plans.set(p.id, (pc = { ...p.rate, windows: new Map() }));
-      all = [...counters, pc];
-      pol = [policy, `"plan";q=${pc.limit};w=${Math.floor(pc.window / 1000)}`].filter(Boolean).join(", ");
+      let pcs = plans.get(p.id);
+      if (!pcs) plans.set(p.id, (pcs = p.rates.map((r) => ({ ...r, windows: new Map() }))));
+      all = [...counters, ...pcs];
+      pol = [policy, ...pcs.map((pc) => `"${pc.name}";q=${pc.limit};w=${Math.floor(pc.window / 1000)}`)].filter(Boolean).join(", ");
     }
     if (!all.length) return next();
     const states = all.map((c) => {
