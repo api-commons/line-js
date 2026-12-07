@@ -105,7 +105,7 @@ function anonymous(a, key, plans) {
   const presented = (req) => {
     if (req.headers.authorization) return true;
     if (key) {
-      if (key.in === "query") return new URL(req.url, "http://line.invalid").searchParams.has(key.name);
+      if (key.in === "query") return Boolean(new URL(req.url, "http://line.invalid").searchParams.get(key.name));
       return Boolean(req.headers[String(key.name).toLowerCase()]);
     }
     return false;
@@ -145,11 +145,14 @@ async function loadKeys(c, metered) {
     const pl = { plan: name, id: `${name}|${JSON.stringify(p?.rateLimit ?? null)}|${JSON.stringify(p?.budget ?? null)}` };
     const rates = p?.rateLimit == null ? [] : Array.isArray(p.rateLimit) ? p.rateLimit : [p.rateLimit];
     if (p?.rateLimit != null && !rates.length) throw new Error(`${where}.rateLimit: {limit, window} or a list of them`);
+    const seen = new Set();
     pl.rates = rates.map((r) => {
       strict(r ?? {}, ["limit", "window"], `${where}.rateLimit`);
       let w = 0;
       try { w = duration(r.window, `${where}.rateLimit.window`); } catch {}
       if (!w || !Number.isInteger(r.limit) || r.limit < 1) throw new Error(`${where}.rateLimit: a limit of at least 1 and a window like 60s`);
+      if (seen.has(w)) throw new Error(`${where}.rateLimit: two limits with the window ${r.window}`);
+      seen.add(w);
       return { name: rates.length > 1 ? `plan-${r.window}` : "plan", limit: r.limit, window: w, key: "consumer" };
     });
     if (p?.budget != null) {
