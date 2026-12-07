@@ -111,7 +111,14 @@ export async function createLine(config, built) {
   };
 
   const send0 = (req, res, built) => core(req, res, built.options);
-  const server = http.createServer((req, res) => handle(req, res, server.line ?? current));
+  const server = http.createServer((req, res) => {
+    if (config.health && (req.method === "GET" || req.method === "HEAD") && req.url.startsWith("/") && new URL(req.url, "http://line.invalid").pathname === config.health) {
+      const body = '{"status":"ok"}';
+      res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
+      return res.end(req.method === "GET" ? body : undefined);
+    }
+    handle(req, res, server.line ?? current);
+  });
   server.swap = (next) => { server.line = next; };
   if (options.idleTimeout) server.keepAliveTimeout = options.idleTimeout;
 

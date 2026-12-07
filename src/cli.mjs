@@ -7,7 +7,7 @@ import { build } from "./proxy.mjs";
 import { startBoundary } from "./boundary.mjs";
 import { modules, ORDER, readSource } from "./modules.mjs";
 
-const SETTINGS = "line, name, mode, listen, upstream, boundary and modules";
+const SETTINGS = "line, name, mode, listen, upstream, health, boundary and modules";
 
 function fixFor(path, msg) {
   if (path === "line") return 'set line: "0.1"';

@@ -3,7 +3,7 @@ import { parse } from "yaml";
 import { modules } from "./modules.mjs";
 
 export const SPEC_VERSION = "0.1";
-const KEYS = new Set(["line", "name", "mode", "listen", "upstream", "boundary", "modules"]);
+const KEYS = new Set(["line", "name", "mode", "listen", "upstream", "health", "boundary", "modules"]);
 
 /**
  * Read a YAML (or JSON) configuration and refuse anything this line cannot
@@ -21,6 +21,7 @@ export function validate(c) {
   if (!c || typeof c !== "object" || Array.isArray(c)) throw new Error("config: must be a mapping");
   for (const k of Object.keys(c)) if (!KEYS.has(k)) errs.push(`${k}: unknown key`);
   if (c.line !== SPEC_VERSION) errs.push(`line: ${JSON.stringify(c.line)} is not a supported version (this install speaks ${SPEC_VERSION})`);
+  if (c.health !== undefined && (typeof c.health !== "string" || !c.health.startsWith("/"))) errs.push(`health: ${JSON.stringify(c.health)} must be a path starting with /`);
   if (c.mode === "reverse") {
     let u = null;
     try { u = new URL(c.upstream); } catch {}
