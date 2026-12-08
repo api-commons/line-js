@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { parse } from "yaml";
 import { modules } from "./modules.mjs";
+import { validateHub, expandHub } from "./hub.mjs";
 
 export const SPEC_VERSION = "0.1";
-const KEYS = new Set(["line", "name", "mode", "listen", "upstream", "health", "boundary", "modules"]);
+const KEYS = new Set(["line", "name", "mode", "listen", "upstream", "health", "boundary", "hub", "modules"]);
 
 /**
  * Read a YAML (or JSON) configuration and refuse anything this line cannot
@@ -42,6 +43,11 @@ export function validate(c) {
       for (const k of Object.keys(b)) if (!["url", "key"].includes(k)) errs.push(`boundary.${k}: unknown key`);
       if (typeof b.url !== "string" || !b.url) errs.push("boundary.url: required");
     }
+  }
+  if (c.hub !== undefined) {
+    const h = validateHub(c.hub);
+    if (h.length) errs.push(...h);
+    else if (c.modules === undefined || (typeof c.modules === "object" && c.modules && !Array.isArray(c.modules))) expandHub(c);
   }
   const missing = Object.keys(c.modules ?? {}).filter((m) => !modules.has(m)).sort();
   if (missing.length) errs.push(`modules: not provided by this install: ${missing.join(", ")}`);

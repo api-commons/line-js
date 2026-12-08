@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { hubHeaders } from "./hub.mjs";
 
 /** The order modules apply in, outermost first (MODULES.md). */
 export const ORDER = ["telemetry", "cors", "auth", "rateLimit", "routes", "meter", "timeouts"];
@@ -45,7 +46,7 @@ export async function readSource(uri) {
   const u = new URL(uri);
   if (u.protocol === "file:") return readFileSync(fileURLToPath(u), "utf8");
   if (u.protocol === "http:" || u.protocol === "https:") {
-    const res = await fetch(uri, { signal: AbortSignal.timeout(10000) });
+    const res = await fetch(uri, { headers: hubHeaders(uri), signal: AbortSignal.timeout(10000) });
     if (!res.ok) throw new Error(`${uri}: HTTP ${res.status}`);
     return res.text();
   }

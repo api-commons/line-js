@@ -7,6 +7,7 @@
 import { load, createLine, SPEC_VERSION } from "../src/index.mjs";
 import { startBoundary } from "../src/boundary.mjs";
 import { init, check, explain, explainText } from "../src/cli.mjs";
+import { startHub } from "../src/hub.mjs";
 import { serveMCP } from "../src/mcp.mjs";
 
 let args = process.argv.slice(2);
@@ -56,6 +57,7 @@ if (cmd === "init") {
   let config, server;
   try {
     config = load(path);
+    startHub(config.hub);
     if (config.boundary) {
       const { built, watch } = await startBoundary(config);
       server = await createLine(config, built);

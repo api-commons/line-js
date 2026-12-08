@@ -11,6 +11,7 @@ const int = (key, v) => ({ key, value: { intValue: String(v) } });
 const scope = { name: "line-js", version: SPEC_VERSION };
 
 import { INSTANCE_ID } from "../shared.mjs";
+import { hubHeaders } from "../hub.mjs";
 
 export default function telemetry(block, setup) {
   strict(block, ["otlp", "signals", "sampleRate"], "modules.telemetry");
@@ -29,7 +30,7 @@ export default function telemetry(block, setup) {
   let pending = [];
 
   // Dropped on failure: telemetry never holds up the line.
-  const post = (path, body) => bases.forEach((b) => fetch(b + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(3000) }).catch(() => {}));
+  const post = (path, body) => bases.forEach((b) => fetch(b + path, { method: "POST", headers: hubHeaders(b + path, { "content-type": "application/json" }), body: JSON.stringify(body), signal: AbortSignal.timeout(3000) }).catch(() => {}));
   const flush = () => {
     const batch = pending;
     pending = [];
