@@ -6,7 +6,9 @@ const METHODS = new Set(["get", "put", "post", "delete", "options", "head", "pat
 const split = (p) => p.replace(/^\/+|\/+$/g, "").split("/");
 
 export default async function routes(block, setup) {
-  strict(block, ["openapi", "overlay", "rules"], "modules.routes");
+  strict(block, ["openapi", "overlay", "unmatched", "rules"], "modules.routes");
+  if (block.unmatched !== undefined && block.unmatched !== "reject" && block.unmatched !== "pass") throw new Error(`modules.routes.unmatched: reject or pass, not ${JSON.stringify(block.unmatched)}`);
+  const pass = block.unmatched === "pass";
   if (block.overlay !== undefined) throw new Error("modules.routes.overlay: not provided by this install");
   const rules = (block.rules ?? []).map((r, i) => {
     strict(r, ["prefix", "upstream", "stripPrefix"], `modules.routes.rules[${i}]`);
@@ -32,8 +34,23 @@ export default async function routes(block, setup) {
   } catch (err) {
     throw new Error(`modules.routes.openapi: ${err.message}`);
   }
+  // Paths are relative to the server: the first server's path prefixes them all.
+  let base = "";
+  const server = Array.isArray(doc?.servers) ? doc.servers[0] : undefined;
+  if (server && typeof server.url === "string") {
+    let u = server.url;
+    for (const [name, v] of Object.entries(server.variables ?? {})) u = u.split(`{${name}}`).join(String(v?.default ?? ""));
+    const i = u.indexOf("://");
+    if (i >= 0) {
+      u = u.slice(i + 3);
+      const j = u.indexOf("/");
+      u = j >= 0 ? u.slice(j) : "";
+    }
+    u = u.replace(/[?#].*$/, "");
+    base = u.replace(/\/$/, "");
+  }
   const ops = Object.entries(doc?.paths ?? {}).map(([path, item]) => ({
-    segments: split(path),
+    segments: split(`${base}/${path.replace(/^\//, "")}`),
     // lowercase method -> operationId ("" when none)
     methods: new Map(Object.entries(item ?? {}).filter(([m]) => METHODS.has(m.toLowerCase())).map(([m, o]) => [m.toLowerCase(), typeof o?.operationId === "string" ? o.operationId : ""])),
   }));
@@ -49,6 +66,7 @@ export default async function routes(block, setup) {
       if (id) req.line = { ...req.line, operation: id };
       return next();
     }
+    if (pass) return next();
     if (hits.length) return problem(res, 405, "Method Not Allowed", `${req.method} is not an operation on ${path}`);
     problem(res, 404, "Not Found", `${path} is not in this API`);
   };
