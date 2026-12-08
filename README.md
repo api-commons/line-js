@@ -17,7 +17,7 @@ Node 18+ standard library (`http`, `https`, `net`); the only dependency is `yaml
 
 ## Status
 
-Passes the full Line 0.1 conformance suite: 181 of 181. Modules: `timeouts`, `cors`, `auth` (API key, JWT with RS256/ES256 from the issuer's published keys), `rateLimit` (IETF RateLimit headers), `routes` (prefix rules, OpenAPI operation matching), `telemetry` (OpenTelemetry traces, logs and metrics over OTLP/HTTP JSON, W3C Trace Context). `routes.overlay` and `boundary` are not provided yet, so declaring them is a refusal to start, as the specification requires.
+Passes the full Line 0.1 conformance suite: 184 of 184. Modules: `timeouts`, `cors`, `auth` (API key, JWT with RS256/ES256 from the issuer's published keys), `rateLimit` (IETF RateLimit headers), `routes` (prefix rules, OpenAPI operation matching), `telemetry` (OpenTelemetry traces, logs and metrics over OTLP/HTTP JSON, W3C Trace Context). `routes.overlay` and `boundary` are not provided yet, so declaring them is a refusal to start, as the specification requires.
 
 ```sh
 npm install

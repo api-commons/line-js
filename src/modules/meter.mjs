@@ -6,6 +6,15 @@ import { problem } from "../proxy.mjs";
 const NUMS = ["call", "megabyte", "inputTokens", "outputTokens"];
 const MAX_JSON = 4 << 20; // JSON bodies above this are counted, not parsed
 const round = (x) => Math.round(x * 1e6) / 1e6;
+const MCP_MAX = 1 << 20;
+/** "tools/call <name>" for a single JSON-RPC 2.0 tools/call message, else "". */
+function mcpTool(raw) {
+  try {
+    const m = JSON.parse(raw.toString("utf8"));
+    if (m && typeof m === "object" && !Array.isArray(m) && m.jsonrpc === "2.0" && m.method === "tools/call" && typeof m.params?.name === "string" && m.params.name) return `tools/call ${m.params.name}`;
+  } catch {}
+  return "";
+}
 const blank = () => ({ calls: 0, errors: 0, bytesIn: 0, bytesOut: 0, inputTokens: 0, outputTokens: 0, cost: 0 });
 const add = (a, b) => { for (const k of Object.keys(blank())) a[k] += b[k]; };
 
@@ -160,7 +169,17 @@ export default async function meter(block, setup) {
     }
     let bytesIn = 0;
     const pipe = req.pipe.bind(req);
-    req.pipe = (dest, o) => { req.on("data", (d) => (bytesIn += d.length)); return pipe(dest, o); };
+    // An MCP tools/call is metered as "tools/call <name>": the body is observed
+    // as it passes (at most 1 MiB kept), never held back or changed.
+    const rpc = req.method === "POST" && /^application\/(.+\+)?json\b/i.test(String(req.headers["content-type"] ?? ""));
+    let reqBody = rpc ? [] : null, reqLen = 0;
+    req.pipe = (dest, o) => {
+      req.on("data", (d) => {
+        bytesIn += d.length;
+        if (reqBody) { if (reqLen + d.length <= MCP_MAX) { reqBody.push(d); reqLen += d.length; } else reqBody = null; }
+      });
+      return pipe(dest, o);
+    };
 
     // Observe the response as it passes, untouched: count it, keep a JSON
     // body, or the last event-stream line carrying usage.
@@ -198,6 +217,7 @@ export default async function meter(block, setup) {
       let host;
       try { host = /^https?:\/\//i.test(req.url) ? new URL(req.url).hostname : new URL(`http://${req.headers.host}`).hostname; } catch { host = req.headers.host ?? ""; }
       let op = req.line?.operation;
+      if (!op && reqBody?.length) op = mcpTool(Buffer.concat(reqBody));
       if (!op) {
         if (direction === "consumed") op = `${req.method} ${host}`;
         else op = `${req.method} /${new URL(req.url, "http://line.invalid").pathname.replace(/^\//, "").split("/")[0]}`;
