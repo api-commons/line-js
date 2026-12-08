@@ -5,9 +5,10 @@ import { parse } from "yaml";
 import { load } from "./config.mjs";
 import { build } from "./proxy.mjs";
 import { startBoundary } from "./boundary.mjs";
+import { startHub } from "./hub.mjs";
 import { modules, ORDER, readSource } from "./modules.mjs";
 
-const SETTINGS = "line, name, mode, listen, upstream, health, boundary and modules";
+const SETTINGS = "line, name, mode, listen, upstream, health, boundary, hub and modules";
 
 function fixFor(path, msg) {
   if (path === "line") return 'set line: "0.1"';
@@ -21,6 +22,8 @@ function fixFor(path, msg) {
     const m = path.slice(8).split(/[.[]/)[0];
     return `correct modules.${m} as https://github.com/api-commons/line-spec/blob/main/MODULES.md#${m.toLowerCase()} describes it`;
   }
+  if (path === "hub.token" && !/env:NAME/.test(msg)) return "set the environment variable or file hub.token names to the line token the hub issued (HUB.md)";
+  if (path.startsWith("hub")) return "correct hub as https://github.com/api-commons/line-spec/blob/main/HUB.md describes it";
   if (path.startsWith("boundary")) return "check the boundary URL can be fetched, is signed with the pinned key if one is set, and that this line declares every module the boundary requires (BOUNDARIES.md)";
   if (path) return `remove ${path}: a line accepts ${SETTINGS}`;
   return "fix the YAML or JSON syntax";
@@ -45,6 +48,7 @@ export function issuesOf(err) {
 export async function check(path) {
   try {
     const config = load(path);
+    startHub(config.hub);
     const built = config.boundary ? (await startBoundary(config)).built : await build(config);
     built.stop?.();
     return [];
